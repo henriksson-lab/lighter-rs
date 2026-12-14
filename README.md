@@ -1,11 +1,34 @@
-# Lighter in Rust
+# lighter-rs
 
-This crate ports [Lighter v1.1.3](https://github.com/mourisl/Lighter/tree/d8621db12352895662404b38a4b61862eaf60f6a) at revision `d8621db12352895662404b38a4b61862eaf60f6a`. It builds the `lighter` executable and the `lighter` library. The library exposes the file-based workflow as `lighter::run(&Options)`.
+A Rust translation of [Lighter v1.1.3](https://github.com/mourisl/Lighter/tree/d8621db12352895662404b38a4b61862eaf60f6a)
+(`d8621db`) for correcting sequencing reads using sampled k-mers and Bloom
+filters. The package provides the `lighter` executable and library.
+
+* 2026-12-13 — Moved out of the Shovill workspace into a standalone Cargo package.
+
+## About this translation
+
+This experimental, LLM-assisted port keeps the upstream sampling, filter
+construction, and correction passes. The in-memory API lets Rust callers
+correct reads they have already loaded. Please report discrepancies with
+the upstream version, options, and a small set of reads.
+[Henriksson Lab’s Rust translation notes](https://github.com/henriksson-lab/rustification)
+
+## Verification snapshot
+
+The C++ and Rust executables produced byte-identical corrected reads after
+decompression on Shovill’s 25× SKESA fixture. The upstream conformance harness
+also checks the correction summaries and whether each executable can load
+the other’s trusted-filter snapshot. [Shovill fixture results](https://github.com/henriksson-lab/shovill-rs#verification-snapshot)
+
+## Build and run
 
 ```sh
 cargo build --release --locked
 target/release/lighter -r R1.fq.gz -r R2.fq.gz -K 32 5000000 -t 4 -maxcor 1 -od corrected
 ```
+
+For file-based workflows in Rust, call `lighter::run(&Options)`.
 
 ## In-memory reads
 
@@ -59,3 +82,7 @@ python3 tests/upstream_conformance.py /tmp/lighter-v1.1.3/lighter target/release
 ```
 
 The check compares decompressed records and correction summaries across the sequential and parallel paths. It also checks output names (including a hidden gzip input), compares trusted-filter snapshots byte for byte, and loads each implementation's snapshot into the other. The unit tests include hash and legacy filter byte vectors generated from the pinned C++ headers.
+
+## License
+
+See the upstream [LICENSE](LICENSE) and [NOTICE](NOTICE).
