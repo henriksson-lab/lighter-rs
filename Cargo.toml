@@ -13,6 +13,10 @@ name = "lighter"
 [[bin]]
 name = "lighter"
 path = "src/bin/lighter.rs"
+required-features = ["cli"]
+
+[features]
+cli = []
 
 [dependencies]
 flate2 = { version = "1", default-features = false, features = ["zlib-rs", "runtime_detection"] }

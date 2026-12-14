@@ -1,7 +1,9 @@
 //! Port of main.cpp. The executable in src/bin delegates to this driver.
+#[cfg(feature = "cli")]
 use std::ffi::OsString;
 use std::io;
 use std::path::PathBuf;
+#[cfg(feature = "cli")]
 use std::process::ExitCode;
 use std::sync::Mutex;
 use std::thread;
@@ -21,6 +23,7 @@ use crate::reads::{MemoryReads, Outputs, Read, Reads, TrainingReads};
 use crate::store::Store;
 use crate::utils::{CRand, MAX_KMER_LENGTH, MAX_READ_LENGTH, READ_BUFFER_PER_THREAD};
 
+#[cfg(feature = "cli")]
 const LIGHTER_VERSION: &str = "Lighter v1.1.3";
 
 #[derive(Clone, Debug)]
@@ -122,6 +125,7 @@ struct OutputThreadArg<'a> {
     file_index: usize,
 }
 
+#[cfg(feature = "cli")]
 fn print_help() {
     print!(concat!(
         "Usage: ./lighter [OPTIONS]\n",
@@ -149,6 +153,7 @@ fn print_help() {
     ));
 }
 
+#[cfg(feature = "cli")]
 fn string_to_uint64(value: &std::ffi::OsStr) -> io::Result<u64> {
     value
         .to_str()
@@ -289,6 +294,7 @@ fn output_thread(arg: OutputThreadArg<'_>) -> io::Result<()> {
         .output_batch(arg.read_batch, arg.options.allow_trimming, arg.file_index)
 }
 
+#[cfg(feature = "cli")]
 pub fn run_cli(args: impl IntoIterator<Item = OsString>) -> ExitCode {
     let mut args = args.into_iter().peekable();
     if args.peek().is_none() {
@@ -304,6 +310,7 @@ pub fn run_cli(args: impl IntoIterator<Item = OsString>) -> ExitCode {
     }
 }
 
+#[cfg(feature = "cli")]
 fn main(args: &mut impl Iterator<Item = OsString>) -> io::Result<()> {
     let mut options = Options::default();
     let mut explicit_alpha = false;
@@ -374,6 +381,7 @@ fn main(args: &mut impl Iterator<Item = OsString>) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "cli")]
 fn parse_number<T: std::str::FromStr>(value: OsString, name: &str) -> io::Result<T> {
     value
         .to_str()
@@ -667,7 +675,76 @@ fn train<S: TrainingReads>(
 /// An initial FASTA/FASTQ marker is optional for in-memory records.
 pub fn run_in_memory(groups: &mut [Vec<Read>], config: &CorrectionConfig) -> io::Result<Summary> {
     validate_config(config)?;
-    for read in groups.iter().flatten() {
+    validate_records(groups.iter().flatten())?;
+    if groups.iter().all(Vec::is_empty) {
+        return Ok(Summary::default());
+    }
+
+    let corrector = Corrector::train(&mut MemoryReads::new(groups), config)?;
+    let mut summary = Summary::default();
+    for group in groups {
+        corrector.correct_validated(group, &mut summary);
+        if config.discard {
+            group.retain(|read| read.correction >= 0);
+        }
+    }
+    Ok(summary)
+}
+
+/// A trained set of trusted k-mers that can correct one reusable chunk at a time.
+/// Training makes multiple passes over the supplied source.
+pub struct Corrector {
+    trusted: Store,
+    config: CorrectionConfig,
+    options: CorrectionOptions,
+}
+
+impl Corrector {
+    /// Train from a replayable source of valid reads, starting from its beginning.
+    pub fn train(source: &mut impl TrainingReads, config: &CorrectionConfig) -> io::Result<Self> {
+        validate_config(config)?;
+        source.rewind()?;
+        let (trusted, options) = train(source, config, None, |_| {})?;
+        Ok(Self {
+            trusted,
+            config: config.clone(),
+            options,
+        })
+    }
+
+    /// Correct a batch in place and accumulate statistics. Records with a
+    /// negative correction count stay in the slice so callers can keep mates
+    /// together and choose how to handle failures.
+    pub fn correct_chunk(&self, reads: &mut [Read], summary: &mut Summary) -> io::Result<()> {
+        validate_records(reads.iter())?;
+        self.correct_validated(reads, summary);
+        Ok(())
+    }
+
+    fn correct_validated(&self, reads: &mut [Read], summary: &mut Summary) {
+        correct_batch(
+            reads,
+            self.config.threads,
+            self.config.kmer_length,
+            self.options,
+            &self.trusted,
+        );
+        for read in reads {
+            if self.config.allow_trimming && read.correction >= 0 {
+                read.qual.truncate(read.seq.len());
+            }
+            update_summary(
+                read,
+                self.config.discard,
+                self.config.allow_trimming,
+                summary,
+            );
+        }
+    }
+}
+
+fn validate_records<'a>(reads: impl IntoIterator<Item = &'a Read>) -> io::Result<()> {
+    for read in reads {
         let marker_len = usize::from(!read.id.starts_with(b"@") && !read.id.starts_with(b">"));
         if read.id.len() + marker_len + 1 >= crate::utils::MAX_ID_LENGTH
             || read.seq.is_empty()
@@ -683,31 +760,7 @@ pub fn run_in_memory(groups: &mut [Vec<Read>], config: &CorrectionConfig) -> io:
             ));
         }
     }
-    if groups.iter().all(Vec::is_empty) {
-        return Ok(Summary::default());
-    }
-
-    let (trusted, correction_options) = train(&mut MemoryReads::new(groups), config, None, |_| {})?;
-    let mut summary = Summary::default();
-    for group in groups {
-        correct_batch(
-            group,
-            config.threads,
-            config.kmer_length,
-            correction_options,
-            &trusted,
-        );
-        for read in group.iter_mut() {
-            if config.allow_trimming && read.correction >= 0 {
-                read.qual.truncate(read.seq.len());
-            }
-            update_summary(read, config.discard, config.allow_trimming, &mut summary);
-        }
-        if config.discard {
-            group.retain(|read| read.correction >= 0);
-        }
-    }
-    Ok(summary)
+    Ok(())
 }
 
 fn correct_batch(

@@ -1,6 +1,6 @@
 //! Port of Reads.h.
 use std::ffi::OsStr;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use crate::file::File;
@@ -34,6 +34,44 @@ impl Read {
             qual: qual.into(),
             ..Self::default()
         }
+    }
+
+    /// Write the original identifier and Lighter's correction annotations.
+    /// The identifier retains its existing FASTA or FASTQ marker. The caller
+    /// supplies the line terminator when serializing a record.
+    pub fn write_corrected_id(
+        &self,
+        writer: &mut impl Write,
+        allow_trimming: bool,
+    ) -> io::Result<()> {
+        let reason = match self.info {
+            1 => b" oc".as_slice(),
+            2 => b" ak".as_slice(),
+            3 => b" lc".as_slice(),
+            _ => b"".as_slice(),
+        };
+        writer.write_all(&self.id)?;
+        if self.correction == -1 {
+            writer.write_all(b" unfixable_error")?;
+            writer.write_all(reason)?;
+        } else if self.correction != 0 || self.bad_prefix != 0 || self.bad_suffix != 0 {
+            if self.correction > 0 {
+                writer.write_all(b" cor")?;
+            }
+            if self.bad_prefix > 0 {
+                write!(writer, " bad_prefix={}", self.bad_prefix)?;
+            }
+            if self.bad_suffix > 0 {
+                let tag = if allow_trimming {
+                    "trimmed"
+                } else {
+                    "bad_suffix"
+                };
+                write!(writer, " {tag}={}", self.bad_suffix)?;
+            }
+            writer.write_all(reason)?;
+        }
+        Ok(())
     }
 }
 
@@ -267,33 +305,7 @@ impl Outputs {
             return Ok(());
         }
         let (file, fastq) = &mut self.files[file_index];
-        let reason = match read.info {
-            1 => b" oc".as_slice(),
-            2 => b" ak".as_slice(),
-            3 => b" lc".as_slice(),
-            _ => b"".as_slice(),
-        };
-        file.puts(&read.id)?;
-        if read.correction == -1 {
-            file.puts(b" unfixable_error")?;
-            file.puts(reason)?;
-        } else if read.correction != 0 || read.bad_prefix != 0 || read.bad_suffix != 0 {
-            if read.correction > 0 {
-                file.puts(b" cor")?;
-            }
-            if read.bad_prefix > 0 {
-                file.printf(format_args!(" bad_prefix={}", read.bad_prefix))?;
-            }
-            if read.bad_suffix > 0 {
-                let tag = if allow_trimming {
-                    "trimmed"
-                } else {
-                    "bad_suffix"
-                };
-                file.printf(format_args!(" {tag}={}", read.bad_suffix))?;
-            }
-            file.puts(reason)?;
-        }
+        read.write_corrected_id(file, allow_trimming)?;
         file.puts(b"\n")?;
         file.puts(&read.seq)?;
         file.puts(b"\n")?;
@@ -342,8 +354,12 @@ pub(crate) fn strip_return(line: &mut Vec<u8>) {
     }
 }
 
-/// Internal adapter for the read-only training passes.
-#[doc(hidden)]
+/// Replayable input for Lighter's training passes.
+///
+/// Provide identical reads in identical group order after each rewind.
+/// With `MEMORY = true`, use nonempty bounded-length sequences and supply
+/// headers and Phred ASCII qualities without line breaks. Training batches may
+/// reuse owned records or borrow them from a stable read store.
 pub trait TrainingReads: Send {
     type Record: AsRef<Read> + Default;
     /// In-memory records omit the FASTX line breaks used by parallel sampling.
@@ -352,6 +368,8 @@ pub trait TrainingReads: Send {
     fn has_quality(&self) -> bool;
     fn rewind(&mut self) -> io::Result<()>;
     fn next_record(&mut self, record: &mut Self::Record) -> io::Result<bool>;
+    /// Fill up to `capacity` records and return the count and input group index
+    /// used by the training pass. A zero count signals end of input.
     fn training_batch(
         &mut self,
         batch: &mut Vec<Self::Record>,

@@ -13,5 +13,7 @@ pub mod utils;
 #[path = "main.rs"]
 mod driver;
 
-pub use driver::{run, run_cli, run_in_memory, CorrectionConfig, Options, Summary};
-pub use reads::Read;
+#[cfg(feature = "cli")]
+pub use driver::run_cli;
+pub use driver::{run, run_in_memory, CorrectionConfig, Corrector, Options, Summary};
+pub use reads::{Read, TrainingReads};

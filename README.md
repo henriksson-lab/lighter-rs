@@ -24,7 +24,7 @@ the other’s trusted-filter snapshot. [Shovill fixture results](https://github.
 ## Build and run
 
 ```sh
-cargo build --release --locked
+cargo build --features cli --release --locked
 target/release/lighter -r R1.fq.gz -r R2.fq.gz -K 32 5000000 -t 4 -maxcor 1 -od corrected
 ```
 
@@ -77,7 +77,7 @@ The PRNG reproduces Linux glibc's `rand` sequence using run-local state. The blo
 ```sh
 git clone --branch v1.1.3 --depth 1 https://github.com/mourisl/Lighter.git /tmp/lighter-v1.1.3
 make -C /tmp/lighter-v1.1.3
-cargo build --release --locked
+cargo build --features cli --release --locked
 python3 tests/upstream_conformance.py /tmp/lighter-v1.1.3/lighter target/release/lighter
 ```
 

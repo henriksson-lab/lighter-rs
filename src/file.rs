@@ -137,3 +137,21 @@ impl File {
         Ok(())
     }
 }
+
+impl Write for File {
+    fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+        match &mut self.stream {
+            Some(Stream::PlainWriter(output)) => output.write(buffer),
+            Some(Stream::GzipWriter(output)) => output.write(buffer),
+            _ => Err(io::Error::other("file is not open for writing")),
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        match &mut self.stream {
+            Some(Stream::PlainWriter(output)) => output.flush(),
+            Some(Stream::GzipWriter(output)) => output.flush(),
+            _ => Err(io::Error::other("file is not open for writing")),
+        }
+    }
+}
