@@ -14,13 +14,6 @@ correct reads they have already loaded. Please report discrepancies with
 the upstream version, options, and a small set of reads.
 [Henriksson Lab’s Rust translation notes](https://github.com/henriksson-lab/rustification)
 
-## Verification snapshot
-
-The C++ and Rust executables produced byte-identical corrected reads after
-decompression on Shovill’s 25× SKESA fixture. The upstream conformance harness
-also checks the correction summaries and whether each executable can load
-the other’s trusted-filter snapshot. [Shovill fixture results](https://github.com/henriksson-lab/shovill-rs#verification-snapshot)
-
 ## Build and run
 
 ```sh
@@ -72,16 +65,18 @@ Rust functions use snake case. Overloads for byte keys share a slice API, and Ru
 
 The PRNG reproduces Linux glibc's `rand` sequence using run-local state. The blocked filter uses aligned atomic words for overlapping concurrent writes and a byte-aligned lookup table after each write pass. The legacy filter uses its original 32-bit salt and hash arithmetic. Trusted-filter snapshots use the Linux little-endian layout and must be loaded with the same genome size. File rewinds reuse the original open input. Gzip uses flate2 with zlib-rs, so compressed bytes can differ while the FASTA or FASTQ records match. Rust returns errors for malformed records and parameters whose handling in the reference depended on unchecked buffers or uninitialized values.
 
-## Verify against upstream
+## Verification
 
-```sh
-git clone --branch v1.1.3 --depth 1 https://github.com/mourisl/Lighter.git /tmp/lighter-v1.1.3
-make -C /tmp/lighter-v1.1.3
-cargo build --features cli --release --locked
-python3 tests/upstream_conformance.py /tmp/lighter-v1.1.3/lighter target/release/lighter
-```
+[Tests and upstream comparisons](VERIFICATION.md)
 
-The check compares decompressed records and correction summaries across the sequential and parallel paths. It also checks output names (including a hidden gzip input), compares trusted-filter snapshots byte for byte, and loads each implementation's snapshot into the other. The unit tests include hash and legacy filter byte vectors generated from the pinned C++ headers.
+## Citing
+
+> Song L, Florea L, and Langmead B. Lighter: Fast and memory-efficient
+> sequencing error correction without counting. *Genome Biology* 15, 509 (2014).
+> [doi.org/10.1186/s13059-014-0509-9](https://doi.org/10.1186/s13059-014-0509-9)
+
+When using the Rust port, also cite its repository and the release or Git
+commit you ran. [lighter-rs repository](https://github.com/henriksson-lab/lighter-rs)
 
 ## License
 
